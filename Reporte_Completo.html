@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Generador Informe Individual — RCL Scout Group</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+/* ══════════════════════════════════════
+   PANTALLA — Formulario de edición
+══════════════════════════════════════ */
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; background: #e9ecef; margin: 0; padding: 0; }
+.editor-wrap { width: 85%; max-width: 1000px; margin: 32px auto; }
+.editor-card { background: #fff; border-radius: 10px; padding: 28px 32px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); margin-bottom: 24px; }
+.editor-card h2 { font-size: 17px; color: #1d3557; margin: 0 0 6px; font-weight: 700; }
+hr.div { border:none; height:2px; background:#dee2e6; margin-bottom:20px; }
+.row { display:flex; gap:18px; margin-bottom:16px; flex-wrap:wrap; }
+.col { flex:1 1 0; min-width:160px; }
+.col-full { flex:1 1 100%; }
+label { font-size:13px; font-weight:700; color:#495057; display:block; margin-bottom:4px; }
+input[type=text], input[type=number], input[type=date], input[type=url], select, textarea {
+    width:100%; padding:7px 10px; border:1px solid #ced4da; border-radius:6px;
+    font-size:13px; font-family:inherit; color:#212529;
+}
+textarea { resize:vertical; }
+input:focus, select:focus, textarea:focus { outline:none; border-color:#1d3557; }
+.tactical-cols { display:flex; gap:16px; }
+.tact-col { flex:1; padding:16px; border-radius:8px; }
+.tact-blue { background:#e8f1fa; } .tact-red { background:#f8eaea; }
+.tact-col h3 { font-size:13px; margin:0 0 12px; }
+.tact-blue h3 { color:#1d3557; } .tact-red h3 { color:#c1121f; }
+.qual-cols { display:flex; gap:16px; }
+.qual-col { flex:1; padding:16px; border-radius:8px; }
+.qual-blue { background:#eef3f8; } .qual-red { background:#f8f1f1; }
+.qual-col h3 { font-size:13px; color:#1d3557; margin:0 0 12px; }
+button.btn-main { background:#1d3557; color:white; border:none; padding:11px 28px; border-radius:7px; cursor:pointer; font-weight:700; font-size:14px; }
+button.btn-main:hover { background:#16324f; }
+button.btn-main:disabled { background:#6c757d; cursor:not-allowed; }
+button.btn-sec { background:#e9ecef; color:#1d3557; border:1px solid #ced4da; padding:8px 18px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:700; }
+button.btn-sec:hover { background:#dee2e6; }
+canvas { max-width:100%; display:block; margin:0 auto; }
+#radarChart { max-width:440px; }
+
+/* ── Spinner ── */
+#spinnerOverlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:9999; flex-direction:column; align-items:center; justify-content:center; color:white; font-size:16px; gap:14px; }
+#spinnerOverlay.visible { display:flex; }
+.spinner { width:46px; height:46px; border:5px solid rgba(255,255,255,0.3); border-top-color:white; border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ═══════════════════════════════════════════
+   PLANTILLA PDF — 3 páginas
+   794px = A4 a 96dpi
+═══════════════════════════════════════════ */
+#pdfTemplate {
+    position: fixed; top: 0; left: -9999px;
+    width: 794px; background: white;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #212529; font-size: 12.5px;
+    visibility: hidden; z-index: -1;
+}
+.pdf-page { width: 794px; padding: 36px 46px 32px; background: white; }
+
+/* Header */
+.pdf-header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:8px; }
+.pdf-header-left .pdf-title { font-size:21px; font-weight:900; color:#1d3557; letter-spacing:1px; text-transform:uppercase; margin:0; }
+.pdf-header-left .pdf-sub { font-size:11px; color:#6c757d; margin:2px 0 0; }
+.pdf-logo { width:64px; height:64px; object-fit:contain; }
+.pdf-rule { border:none; height:3px; background:#1d3557; margin:8px 0 18px; }
+
+/* Título de sección */
+.pdf-section-title { font-size:15px; font-weight:800; color:#1d3557; margin:0 0 3px; }
+.pdf-section-rule { border:none; height:1.5px; background:#dee2e6; margin-bottom:14px; }
+
+/* Separador entre secciones dentro de la misma página */
+.pdf-section-gap { margin-top: 20px; }
+
+/* Grilla campos — Perfil */
+.pdf-grid { display:flex; flex-wrap:wrap; gap:0; margin-bottom:2px; }
+.pdf-field { flex:1 1 48%; padding:5px 12px 5px 0; border-bottom:1px solid #e9ecef; margin-bottom:2px; }
+.pdf-field.full { flex:1 1 100%; }
+.pdf-field .lbl { font-size:11px; font-weight:700; color:#1d3557; display:block; margin-bottom:1px; }
+.pdf-field .val { font-size:12.5px; color:#495057; word-break:break-word; white-space:pre-wrap; }
+
+/* Foto jugador — tamaño FIJO, no afecta layout de texto */
+.pdf-photo-block {
+    flex: 0 0 auto !important;
+    width: 130px !important;
+    padding: 5px 12px 5px 0;
+    border-bottom: 1px solid #e9ecef;
+    margin-bottom: 2px;
+}
+.pdf-photo-block .lbl { font-size:11px; font-weight:700; color:#1d3557; display:block; margin-bottom:4px; }
+.pdf-photo-block img {
+    width: 110px !important;
+    height: 110px !important;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+}
+.pdf-photo-block .no-foto { font-size:11px; color:#aaa; }
+
+/* Stats arriba, radar abajo */
+.pdf-stats-radar { display:flex; flex-direction:column; gap:0; margin-top:2px; }
+.pdf-stats-list { display:flex; flex-wrap:wrap; gap:0; }
+.pdf-stat { flex:1 1 48%; padding:4px 12px 4px 0; border-bottom:1px solid #e9ecef; }
+.pdf-stat .lbl { font-size:11px; font-weight:700; color:#1d3557; }
+.pdf-stat .val { font-size:12.5px; color:#495057; }
+.pdf-radar-col { text-align:center; margin-top:14px; }
+.pdf-radar-col img { max-width:380px; width:100%; }
+.pdf-radar-col .no-radar { font-size:11px; color:#aaa; }
+
+/* Columnas tácticas / cualitativas */
+.pdf-two-col { display:flex; gap:12px; margin-top:2px; }
+.pdf-col { flex:1; padding:12px; border-radius:6px; }
+.pdf-col-blue  { background:#e8f1fa; } .pdf-col-red   { background:#f8eaea; }
+.pdf-col-lblue { background:#eef3f8; } .pdf-col-lred  { background:#f8f1f1; }
+.pdf-col h4 { font-size:11.5px; font-weight:800; margin:0 0 8px; }
+.pdf-col-blue h4, .pdf-col-lblue h4 { color:#1d3557; }
+.pdf-col-red  h4 { color:#c1121f; }
+.pdf-col-lred h4 { color:#1d3557; }
+.pdf-sub-field { margin-bottom:7px; }
+.pdf-sub-field .lbl { font-size:11px; font-weight:700; color:#495057; display:block; margin-bottom:1px; }
+.pdf-sub-field .val { font-size:12px; color:#212529; border-bottom:1px solid rgba(0,0,0,0.07); padding-bottom:3px; display:block; white-space:pre-wrap; word-break:break-word; }
+
+/* Conclusión */
+.pdf-conclusion { margin-top:14px; }
+.pdf-conclusion .lbl { font-size:13px; font-weight:800; color:#1d3557; display:block; margin-bottom:5px; }
+.pdf-conclusion .val { font-size:12.5px; color:#212529; border-bottom:1px solid #dee2e6; padding-bottom:5px; white-space:pre-wrap; word-break:break-word; }
+
+@media(max-width:700px){ .editor-wrap{width:95%;} .tactical-cols,.qual-cols{flex-direction:column;} .row .col{flex:1 1 100%;} }
+</style>
+</head>
+<body>
+
+<div id="spinnerOverlay">
+    <div class="spinner"></div>
+    <div id="spinnerMsg">Preparando…</div>
+</div>
+
+<!-- ═══════════════════════════════════════
+     PLANTILLA PDF
+     Página 1: Perfil + Estadísticas
+     Página 2: Táctico + Cualitativo Pt1
+     Página 3: Cualitativo Pt2 (Físico+Encaje+Conclusión)
+═══════════════════════════════════════ -->
+<div id="pdfTemplate">
+
+    <!-- ══════ PÁGINA 1: Perfil + Estadísticas ══════ -->
+    <div class="pdf-page" id="pdf-p1">
+        <div class="pdf-header">
+            <div class="pdf-header-left">
+                <p class="pdf-title">INFORME INDIVIDUAL</p>
+                <p class="pdf-sub">RCL Scout Group</p>
+            </div>
+            <img class="pdf-logo" id="pdf-logo-1" src="" alt="" style="display:none;">
+        </div>
+        <hr class="pdf-rule">
+
+        <!-- § 1. Perfil -->
+        <p class="pdf-section-title">1. Perfil del Jugador</p>
+        <hr class="pdf-section-rule">
+
+        <div class="pdf-grid">
+            <div class="pdf-field">
+                <span class="lbl">Nombre Completo</span>
+                <span class="val" id="p1-nombre"></span>
+            </div>
+            <div class="pdf-field">
+                <span class="lbl">Edad</span>
+                <span class="val" id="p1-edad"></span>
+            </div>
+            <div class="pdf-field">
+                <span class="lbl">Posición</span>
+                <span class="val" id="p1-posicion"></span>
+            </div>
+            <div class="pdf-field">
+                <span class="lbl">Club Actual</span>
+                <span class="val" id="p1-club"></span>
+            </div>
+            <!-- Foto con bloque de tamaño fijo -->
+            <div class="pdf-photo-block">
+                <span class="lbl">Foto del Jugador</span>
+                <img id="p1-foto" src="" alt="Foto" style="display:none;">
+                <span class="no-foto" id="p1-no-foto">Sin foto</span>
+            </div>
+            <div class="pdf-field" style="flex:1;">
+                <span class="lbl">Potencial</span>
+                <span class="val" id="p1-potencial"></span>
+                <span class="lbl" style="margin-top:10px;">Recomendación</span>
+                <span class="val" id="p1-recomendacion"></span>
+            </div>
+            <div class="pdf-field">
+                <span class="lbl">Agencia / Representante</span>
+                <span class="val" id="p1-agencia"></span>
+            </div>
+            <div class="pdf-field">
+                <span class="lbl">Fin de Contrato</span>
+                <span class="val" id="p1-contrato"></span>
+            </div>
+            <div class="pdf-field full">
+                <span class="lbl">Link Perfil (Transfermarkt / Besoccer)</span>
+                <span class="val" id="p1-link"></span>
+            </div>
+        </div>
+
+        <!-- § 2. Estadísticas -->
+        <div class="pdf-section-gap">
+            <p class="pdf-section-title">2. Estadísticas Cuantitativas</p>
+            <hr class="pdf-section-rule">
+            <div class="pdf-stats-radar">
+                <div class="pdf-stats-list" id="p2-stats-list">
+                    <!-- llenado dinámico -->
+                </div>
+                <div class="pdf-radar-col">
+                    <img id="p2-radar" src="" alt="Radar" style="display:none;">
+                    <p class="no-radar" id="p2-no-radar">Radar no generado</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════ PÁGINA 2: Táctico + Cualitativo Pt1 ══════ -->
+    <div class="pdf-page" id="pdf-p2">
+        <div class="pdf-header">
+            <div class="pdf-header-left">
+                <p class="pdf-title">INFORME INDIVIDUAL</p>
+                <p class="pdf-sub">RCL Scout Group</p>
+            </div>
+            <img class="pdf-logo" id="pdf-logo-2" src="" alt="" style="display:none;">
+        </div>
+        <hr class="pdf-rule">
+
+        <!-- § 3. Táctico -->
+        <p class="pdf-section-title">3. Análisis Táctico (Matriz)</p>
+        <hr class="pdf-section-rule">
+        <div class="pdf-two-col">
+            <div class="pdf-col pdf-col-blue">
+                <h4>EN POSESIÓN (Con Balón)</h4>
+                <div class="pdf-sub-field"><span class="lbl">Zona Inicio / Defensiva</span><span class="val" id="p3-pos1"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-pos1l"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Zona Creación / Transición Ofensiva</span><span class="val" id="p3-pos2"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-pos2l"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Zona Finalización / Ataque</span><span class="val" id="p3-pos3"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-pos3l"></span></div>
+            </div>
+            <div class="pdf-col pdf-col-red">
+                <h4>SIN POSESIÓN (Sin Balón)</h4>
+                <div class="pdf-sub-field"><span class="lbl">Presión / Zona Ataque</span><span class="val" id="p3-sin1"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-sin1l"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Repliegue / Transición Defensiva</span><span class="val" id="p3-sin2"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-sin2l"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Defensa Posicional / Zona Defensiva</span><span class="val" id="p3-sin3"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Link Video</span><span class="val" id="p3-sin3l"></span></div>
+            </div>
+        </div>
+
+        <!-- § 4a. Cualitativo Parte 1 -->
+        <div class="pdf-section-gap">
+            <p class="pdf-section-title">4. Análisis Cualitativo — Parte 1</p>
+            <hr class="pdf-section-rule">
+            <div class="pdf-two-col">
+                <div class="pdf-col pdf-col-lblue">
+                    <h4>Perfil Conductual</h4>
+                    <div class="pdf-sub-field"><span class="lbl">Lenguaje Corporal</span><span class="val" id="p4a-lc"></span></div>
+                    <div class="pdf-sub-field"><span class="lbl">Comunicación / Liderazgo</span><span class="val" id="p4a-com"></span></div>
+                    <div class="pdf-sub-field"><span class="lbl">Reacción al Error</span><span class="val" id="p4a-err"></span></div>
+                </div>
+                <div class="pdf-col pdf-col-lred">
+                    <h4>Perfil Mental</h4>
+                    <div class="pdf-sub-field"><span class="lbl">Toma de Decisiones</span><span class="val" id="p4a-td"></span></div>
+                    <div class="pdf-sub-field"><span class="lbl">Lectura de Juego</span><span class="val" id="p4a-lj"></span></div>
+                    <div class="pdf-sub-field"><span class="lbl">Adaptabilidad Táctica</span><span class="val" id="p4a-at"></span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════ PÁGINA 3: Cualitativo Pt2 ══════ -->
+    <div class="pdf-page" id="pdf-p3">
+        <div class="pdf-header">
+            <div class="pdf-header-left">
+                <p class="pdf-title">INFORME INDIVIDUAL</p>
+                <p class="pdf-sub">RCL Scout Group</p>
+            </div>
+            <img class="pdf-logo" id="pdf-logo-3" src="" alt="" style="display:none;">
+        </div>
+        <hr class="pdf-rule">
+
+        <!-- § 4b. Cualitativo Parte 2 -->
+        <p class="pdf-section-title">4. Análisis Cualitativo — Parte 2</p>
+        <hr class="pdf-section-rule">
+        <div class="pdf-two-col">
+            <div class="pdf-col pdf-col-lblue">
+                <h4>Perfil Físico Percibido</h4>
+                <div class="pdf-sub-field"><span class="lbl">Potencia / Agilidad</span><span class="val" id="p4b-pa"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Resistencia</span><span class="val" id="p4b-res"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Coordinación / Equilibrio</span><span class="val" id="p4b-coor"></span></div>
+            </div>
+            <div class="pdf-col pdf-col-lred">
+                <h4>Encaje en el Modelo del Club</h4>
+                <div class="pdf-sub-field"><span class="lbl">Rol Ideal</span><span class="val" id="p4b-rol"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Necesita Adaptación?</span><span class="val" id="p4b-adapt"></span></div>
+                <div class="pdf-sub-field"><span class="lbl">Comparativa Interna</span><span class="val" id="p4b-comp"></span></div>
+            </div>
+        </div>
+        <div class="pdf-conclusion">
+            <span class="lbl">Conclusión Global del Scout</span>
+            <span class="val" id="p4b-concl"></span>
+        </div>
+    </div>
+
+</div><!-- /#pdfTemplate -->
+
+
+<!-- ═══════════════════════════════════
+     FORMULARIO DE EDICIÓN
+═══════════════════════════════════ -->
+<div class="editor-wrap">
+
+    <h1 style="text-align:center;color:#1d3557;letter-spacing:2px;margin:0 0 4px;">GENERADOR INFORME INDIVIDUAL</h1>
+    <p style="text-align:center;color:#6c757d;margin:0 0 28px;font-size:14px;">RCL Scout Group</p>
+
+    <!-- LOGO -->
+    <div class="editor-card">
+        <h2>Logo RCL</h2><hr class="div">
+        <div class="row">
+            <div class="col"><label>Subir Logo</label><input type="file" id="logoEmpresa" accept="image/*"></div>
+            <div class="col" style="display:flex;align-items:center;">
+                <img id="previewLogo" style="max-height:60px;display:none;border-radius:4px;">
+            </div>
+        </div>
+    </div>
+
+    <!-- 1. PERFIL -->
+    <div class="editor-card">
+        <h2>1. Perfil del Jugador</h2><hr class="div">
+        <div class="row">
+            <div class="col"><label>Nombre Completo</label><input type="text" id="nombreJugador"></div>
+            <div class="col"><label>Edad</label><input type="number" id="edadJugador"></div>
+        </div>
+        <div class="row">
+            <div class="col"><label>Posición</label><input type="text" id="posicion"></div>
+            <div class="col"><label>Club Actual</label><input type="text" id="clubActual"></div>
+        </div>
+        <div class="row">
+            <div class="col">
+                <label>Foto del Jugador</label>
+                <input type="file" id="fotoJugador" accept="image/*">
+                <img id="previewJugador" style="width:110px;height:110px;object-fit:cover;margin-top:8px;display:none;border-radius:4px;">
+            </div>
+            <div class="col"><label>Potencial</label><input type="text" id="potencial" placeholder="Alto / Medio / Bajo"></div>
+        </div>
+        <div class="row">
+            <div class="col">
+                <label>Recomendación</label>
+                <select id="recomendacion">
+                    <option>Seguimiento</option><option>Fichar prioritario</option>
+                    <option>Fichar opción B</option><option>Descartar</option>
+                </select>
+            </div>
+            <div class="col"></div>
+        </div>
+        <div class="row">
+            <div class="col"><label>Agencia / Representante</label><input type="text" id="agencia"></div>
+            <div class="col"><label>Fin de Contrato</label><input type="date" id="finContrato"></div>
+        </div>
+        <div class="row">
+            <div class="col-full"><label>Link Perfil (Transfermarkt / Besoccer)</label><input type="url" id="linkPerfil"></div>
+        </div>
+    </div>
+
+    <!-- 2. ESTADÍSTICAS -->
+    <div class="editor-card">
+        <h2>2. Estadísticas Cuantitativas</h2><hr class="div">
+        <div class="row">
+            <div class="col">
+                <label>Tipo de Perfil</label>
+                <select id="perfil" onchange="cambiarPerfil()">
+                    <option value="">— Seleccionar —</option>
+                    <option value="ofensivo">Ofensivo</option>
+                    <option value="mediocampista">Mediocampista</option>
+                    <option value="defensivo">Defensivo</option>
+                    <option value="portero">Portero</option>
+                </select>
+            </div>
+            <div class="col"></div>
+        </div>
+        <div id="contenedorInputs"></div>
+        <div style="margin-top:14px;"><button class="btn-sec" onclick="generarRadar()">Generar Radar</button></div>
+        <div style="margin-top:18px;"><canvas id="radarChart"></canvas></div>
+    </div>
+
+    <!-- 3. TÁCTICO -->
+    <div class="editor-card">
+        <h2>3. Análisis Táctico (Matriz)</h2><hr class="div">
+        <div class="tactical-cols">
+            <div class="tact-col tact-blue">
+                <h3>EN POSESIÓN (Con Balón)</h3>
+                <label>Zona Inicio / Defensiva</label><textarea rows="3" id="posZonaInicio"></textarea>
+                <label>Link Video</label><input type="url" id="posLinkInicio" placeholder="https://…">
+                <label>Zona Creación / Transición Ofensiva</label><textarea rows="3" id="posZonaCreacion"></textarea>
+                <label>Link Video</label><input type="url" id="posLinkCreacion" placeholder="https://…">
+                <label>Zona Finalización / Ataque</label><textarea rows="3" id="posZonaFinal"></textarea>
+                <label>Link Video</label><input type="url" id="posLinkFinal" placeholder="https://…">
+            </div>
+            <div class="tact-col tact-red">
+                <h3>SIN POSESIÓN (Sin Balón)</h3>
+                <label>Presión / Zona Ataque</label><textarea rows="3" id="sinPresion"></textarea>
+                <label>Link Video</label><input type="url" id="sinLinkPresion" placeholder="https://…">
+                <label>Repliegue / Transición Defensiva</label><textarea rows="3" id="sinRepliegue"></textarea>
+                <label>Link Video</label><input type="url" id="sinLinkRepliegue" placeholder="https://…">
+                <label>Defensa Posicional / Zona Defensiva</label><textarea rows="3" id="sinDefensa"></textarea>
+                <label>Link Video</label><input type="url" id="sinLinkDefensa" placeholder="https://…">
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. CUALITATIVO -->
+    <div class="editor-card">
+        <h2>4. Análisis Cualitativo</h2><hr class="div">
+        <div class="qual-cols">
+            <div class="qual-col qual-blue">
+                <h3>Perfil Conductual</h3>
+                <label>Lenguaje Corporal</label><textarea rows="3" id="lenguajeCorporal"></textarea>
+                <label>Comunicación / Liderazgo</label><textarea rows="3" id="comunicacion"></textarea>
+                <label>Reacción al Error</label><textarea rows="3" id="reaccionError"></textarea>
+            </div>
+            <div class="qual-col qual-red">
+                <h3>Perfil Mental</h3>
+                <label>Toma de Decisiones</label><textarea rows="3" id="tomaDecisiones"></textarea>
+                <label>Lectura de Juego</label><textarea rows="3" id="lecturaJuego"></textarea>
+                <label>Adaptabilidad Táctica</label><textarea rows="3" id="adaptabilidad"></textarea>
+            </div>
+        </div>
+        <div class="qual-cols" style="margin-top:14px;">
+            <div class="qual-col qual-blue">
+                <h3>Perfil Físico Percibido</h3>
+                <label>Potencia / Agilidad</label><textarea rows="3" id="potenciaAgilidad"></textarea>
+                <label>Resistencia</label><textarea rows="3" id="resistencia"></textarea>
+                <label>Coordinación / Equilibrio</label><textarea rows="3" id="coordinacion"></textarea>
+            </div>
+            <div class="qual-col qual-red">
+                <h3>Encaje en el Modelo del Club</h3>
+                <label>Rol Ideal</label><textarea rows="3" id="rolIdeal"></textarea>
+                <label>Necesita Adaptación?</label><textarea rows="3" id="necesitaAdaptacion"></textarea>
+                <label>Comparativa Interna</label><textarea rows="3" id="comparativaInterna"></textarea>
+            </div>
+        </div>
+        <div style="margin-top:14px;">
+            <label>Conclusión Global del Scout</label>
+            <textarea rows="4" id="conclusion"></textarea>
+        </div>
+        <div style="text-align:center;margin:28px 0 4px;">
+            <button class="btn-main" id="btnExportar" onclick="exportarPDF()">⬇ Exportar a PDF</button>
+        </div>
+    </div>
+
+</div><!-- /.editor-wrap -->
+
+
+<script>
+// ─── Fotos ───
+document.getElementById("fotoJugador").addEventListener("change", e => {
+    const r = new FileReader();
+    r.onload = () => { const img = document.getElementById("previewJugador"); img.src=r.result; img.style.display="block"; };
+    r.readAsDataURL(e.target.files[0]);
+});
+document.getElementById("logoEmpresa").addEventListener("change", e => {
+    const r = new FileReader();
+    r.onload = () => { const img = document.getElementById("previewLogo"); img.src=r.result; img.style.display="block"; };
+    r.readAsDataURL(e.target.files[0]);
+});
+
+// ─── Radar ───
+let radarChart, metricas = [];
+const PERFILES = {
+    ofensivo:      ["Goles","Asistencias","Disparos","Regates Intentados","Regates Exitosos","Faltas Recibidas"],
+    mediocampista: ["Pases Intentados","Pases Completados","Recuperaciones","Duelos Ganados","Cambios de Orientación","Faltas Cometidas"],
+    defensivo:     ["Entradas Intentadas","Entradas Exitosas","Intercepciones","Despejes","Duelos Ganados","Faltas Cometidas"],
+    portero:       ["Atajadas","Goles Recibidos","Salidas Aéreas","Pases Largos Intentados","Pases Largos Completados","Saques Efectivos"]
+};
+function cambiarPerfil() {
+    const p = document.getElementById("perfil").value;
+    const c = document.getElementById("contenedorInputs");
+    c.innerHTML = ""; if (!p) return;
+    metricas = PERFILES[p];
+    metricas.forEach((m,i) => {
+        c.innerHTML += `<div class="row"><div class="col"><label>${m}</label><input type="number" id="metrica${i}" min="0"></div><div class="col"></div></div>`;
+    });
+}
+function generarRadar() {
+    const data = metricas.map((_,i) => parseFloat(document.getElementById(`metrica${i}`)?.value)||0);
+    const ctx  = document.getElementById('radarChart').getContext('2d');
+    if (radarChart) radarChart.destroy();
+    radarChart = new Chart(ctx, {
+        type:'radar',
+        data:{ labels:metricas, datasets:[{ label:'Rendimiento', data, backgroundColor:'rgba(29,53,87,0.2)', borderColor:'rgba(29,53,87,1)', borderWidth:2 }]},
+        options:{ responsive:true, maintainAspectRatio:true, animation:{duration:0}, scales:{r:{beginAtZero:true}} }
+    });
+}
+
+// ─── Spinner ───
+function spinner(show, msg="") {
+    document.getElementById("spinnerMsg").textContent = msg;
+    document.getElementById("spinnerOverlay").classList.toggle("visible", show);
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
+
+// ─── Llenar plantilla PDF ───
+function llenarPlantilla() {
+    // Logo en las 3 páginas
+    const logoEl  = document.getElementById("previewLogo");
+    const logoOk  = logoEl.style.display !== "none" && logoEl.src && !logoEl.src.endsWith("/");
+    ["pdf-logo-1","pdf-logo-2","pdf-logo-3"].forEach(id => {
+        const el = document.getElementById(id);
+        if (logoOk) { el.src = logoEl.src; el.style.display = "block"; }
+        else        { el.style.display = "none"; }
+    });
+
+    // § 1 Perfil
+    document.getElementById("p1-nombre").textContent      = v("nombreJugador") || "—";
+    document.getElementById("p1-edad").textContent        = v("edadJugador")   || "—";
+    document.getElementById("p1-posicion").textContent    = v("posicion")      || "—";
+    document.getElementById("p1-club").textContent        = v("clubActual")    || "—";
+    document.getElementById("p1-potencial").textContent   = v("potencial")     || "—";
+    document.getElementById("p1-recomendacion").textContent = v("recomendacion") || "—";
+    document.getElementById("p1-agencia").textContent     = v("agencia")       || "—";
+    document.getElementById("p1-contrato").textContent    = v("finContrato")   || "—";
+    document.getElementById("p1-link").textContent        = v("linkPerfil")    || "—";
+
+    // Foto (tamaño fijo 110×110)
+    const fotoSrc = document.getElementById("previewJugador");
+    const fotoOk  = fotoSrc.style.display !== "none" && fotoSrc.src && !fotoSrc.src.endsWith("/");
+    const fotoImg   = document.getElementById("p1-foto");
+    const fotoNone  = document.getElementById("p1-no-foto");
+    if (fotoOk) {
+        fotoImg.src = fotoSrc.src;
+        fotoImg.style.display = "block";
+        fotoNone.style.display = "none";
+    } else {
+        fotoImg.style.display = "none";
+        fotoNone.style.display = "inline";
+    }
+
+    // § 2 Stats
+    const list = document.getElementById("p2-stats-list");
+    list.innerHTML = `<div class="pdf-stat"><span class="lbl">Tipo de Perfil</span><span class="val"> ${v("perfil")||"—"}</span></div>`;
+    metricas.forEach((m,i) => {
+        const val = document.getElementById(`metrica${i}`)?.value || "—";
+        list.innerHTML += `<div class="pdf-stat"><span class="lbl">${m}</span><span class="val"> ${val}</span></div>`;
+    });
+
+    // Radar
+    const radarImg  = document.getElementById("p2-radar");
+    const noRadar   = document.getElementById("p2-no-radar");
+    if (radarChart) {
+        radarImg.src = document.getElementById("radarChart").toDataURL("image/png");
+        radarImg.style.display = "block"; noRadar.style.display = "none";
+    } else {
+        radarImg.style.display = "none"; noRadar.style.display = "block";
+    }
+
+    // § 3 Táctico
+    document.getElementById("p3-pos1").textContent  = v("posZonaInicio")    || "—";
+    document.getElementById("p3-pos1l").textContent = v("posLinkInicio")    || "—";
+    document.getElementById("p3-pos2").textContent  = v("posZonaCreacion")  || "—";
+    document.getElementById("p3-pos2l").textContent = v("posLinkCreacion")  || "—";
+    document.getElementById("p3-pos3").textContent  = v("posZonaFinal")     || "—";
+    document.getElementById("p3-pos3l").textContent = v("posLinkFinal")     || "—";
+    document.getElementById("p3-sin1").textContent  = v("sinPresion")       || "—";
+    document.getElementById("p3-sin1l").textContent = v("sinLinkPresion")   || "—";
+    document.getElementById("p3-sin2").textContent  = v("sinRepliegue")     || "—";
+    document.getElementById("p3-sin2l").textContent = v("sinLinkRepliegue") || "—";
+    document.getElementById("p3-sin3").textContent  = v("sinDefensa")       || "—";
+    document.getElementById("p3-sin3l").textContent = v("sinLinkDefensa")   || "—";
+
+    // § 4a Cualitativo 1
+    document.getElementById("p4a-lc").textContent  = v("lenguajeCorporal") || "—";
+    document.getElementById("p4a-com").textContent = v("comunicacion")     || "—";
+    document.getElementById("p4a-err").textContent = v("reaccionError")    || "—";
+    document.getElementById("p4a-td").textContent  = v("tomaDecisiones")   || "—";
+    document.getElementById("p4a-lj").textContent  = v("lecturaJuego")     || "—";
+    document.getElementById("p4a-at").textContent  = v("adaptabilidad")    || "—";
+
+    // § 4b Cualitativo 2
+    document.getElementById("p4b-pa").textContent    = v("potenciaAgilidad")    || "—";
+    document.getElementById("p4b-res").textContent   = v("resistencia")         || "—";
+    document.getElementById("p4b-coor").textContent  = v("coordinacion")        || "—";
+    document.getElementById("p4b-rol").textContent   = v("rolIdeal")            || "—";
+    document.getElementById("p4b-adapt").textContent = v("necesitaAdaptacion")  || "—";
+    document.getElementById("p4b-comp").textContent  = v("comparativaInterna")  || "—";
+    document.getElementById("p4b-concl").textContent = v("conclusion")          || "—";
+}
+
+// ─── Exportar PDF ───
+async function exportarPDF() {
+    const btn = document.getElementById("btnExportar");
+    btn.disabled = true;
+    spinner(true, "Preparando plantilla…");
+
+    llenarPlantilla();
+    await wait(300);
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit:"mm", format:"a4", orientation:"portrait" });
+    const PW = 210, PH = 297;
+
+    const PAGINAS = ["pdf-p1","pdf-p2","pdf-p3"];
+    const LABELS  = ["Perfil + Estadísticas","Táctico + Cualitativo 1","Cualitativo 2"];
+    const tpl = document.getElementById("pdfTemplate");
+
+    for (let i = 0; i < PAGINAS.length; i++) {
+        spinner(true, `Página ${i+1}/${PAGINAS.length}: ${LABELS[i]}…`);
+
+        // Mostrar solo la página actual en el template
+        tpl.style.visibility = "visible";
+        PAGINAS.forEach(id => {
+            document.getElementById(id).style.display = id === PAGINAS[i] ? "block" : "none";
+        });
+        await wait(150);
+
+        const page   = document.getElementById(PAGINAS[i]);
+        const canvas = await html2canvas(page, {
+            scale: 2.5,
+            useCORS: true,
+            allowTaint: false,
+            logging: false,
+            backgroundColor: "#ffffff",
+            width:  page.offsetWidth,
+            height: page.scrollHeight,
+            windowWidth: page.offsetWidth,
+        });
+
+        // Escalar al ancho completo A4, alinear arriba
+        const ratio = canvas.width / canvas.height;
+        const drawW = PW;
+        const drawH = drawW / ratio;
+
+        if (i > 0) pdf.addPage();
+        pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", 0, 0, drawW, drawH);
+    }
+
+    // Restaurar
+    PAGINAS.forEach(id => document.getElementById(id).style.display = "block");
+    tpl.style.visibility = "hidden";
+
+    spinner(true, "Guardando…");
+    await wait(100);
+    pdf.save("Informe_RCL_Scout.pdf");
+
+    spinner(false);
+    btn.disabled = false;
+
+    limpiarFormulario();
+}
+
+// ─── Limpiar todos los campos tras exportar ───
+function limpiarFormulario() {
+    // Inputs de texto, número, fecha, url
+    const textIds = [
+        "nombreJugador","edadJugador","posicion","clubActual","potencial",
+        "agencia","finContrato","linkPerfil",
+        "posZonaInicio","posLinkInicio","posZonaCreacion","posLinkCreacion","posZonaFinal","posLinkFinal",
+        "sinPresion","sinLinkPresion","sinRepliegue","sinLinkRepliegue","sinDefensa","sinLinkDefensa",
+        "lenguajeCorporal","comunicacion","reaccionError",
+        "tomaDecisiones","lecturaJuego","adaptabilidad",
+        "potenciaAgilidad","resistencia","coordinacion",
+        "rolIdeal","necesitaAdaptacion","comparativaInterna","conclusion"
+    ];
+    textIds.forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+
+    // Selects → primera opción
+    ["recomendacion","perfil"].forEach(id => {
+        const el = document.getElementById(id); if (el) el.selectedIndex = 0;
+    });
+
+    // Métricas dinámicas del radar
+    metricas.forEach((_,i) => { const el = document.getElementById(`metrica${i}`); if (el) el.value = ""; });
+    metricas = [];
+    document.getElementById("contenedorInputs").innerHTML = "";
+
+    // Destruir radar
+    if (radarChart) { radarChart.destroy(); radarChart = null; }
+
+    // Fotos — limpiar previews
+    ["previewJugador","previewLogo"].forEach(id => {
+        const img = document.getElementById(id);
+        if (img) { img.src = ""; img.style.display = "none"; }
+    });
+    // Limpiar inputs file
+    ["fotoJugador","logoEmpresa"].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = "";
+    });
+}
+</script>
+</body>
+</html>
